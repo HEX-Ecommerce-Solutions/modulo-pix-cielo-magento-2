@@ -1,86 +1,105 @@
-# HEX_CieloPix — PIX da Cielo para Magento 2
+# PIX Cielo no checkout do Magento 2 — QR Code, copia e cola e faturamento automatico
 
-| | |
-| --- | --- |
-| Módulo | `HEX_CieloPix` |
-| Versão | 1.0.0 |
-| Compatibilidade | Magento Open Source / Adobe Commerce 2.4.x |
-| PHP | 8.1 ou superior |
-| Licença | Comercial, proprietária |
+Este repositório é documentação do módulo comercial `HEX_CieloPix`, versão 1.0.0, revisada em 13/12/2026. O código não é publicado aqui: a entrega é feita em pacote ZIP para a loja licenciada.
 
-Método de pagamento PIX para o checkout do Magento 2 pela API de e-commerce da Cielo. O QR Code e o código copia-e-cola são gerados na criação do pedido, o status é consultado automaticamente e o estorno é feito pela nota de crédito.
+Versão 1.0.0 · Magento 2 · PHP 8.1 ou superior · Licença proprietária
+
+## O problema
+
+Quem vende no Magento 2 e quer receber por PIX pela Cielo precisa de um método de pagamento que gere a cobrança, mostre o QR Code e o código copia e cola ao cliente e marque o pedido como pago quando o dinheiro cai. Sem isso, a cobrança é feita fora da loja: o pedido fica em aberto, o estoque não baixa e a conferência é manual.
 
 ## O que o módulo faz
 
-- Adiciona o método `cielopix` ao checkout, com o título padrão "Pagar com PIX - Cielo".
-- Cria a venda na Cielo e devolve o QR Code e o código copia-e-cola.
-- Exibe o QR Code na página de sucesso do checkout, na visualização do pedido e no painel administrativo.
-- Consulta o status do pagamento por cron e fatura o pedido quando o PIX é confirmado.
-- Estorna pela nota de crédito do pedido, com chamada de cancelamento à Cielo.
-- Grava log de requisições e respostas quando a opção de depuração está ligada.
-- Restringe o método por país e por loja, pelas opções padrão do Magento.
+- Registra o método de pagamento `cielopix`, com o título `Pagar com PIX - Cielo`.
+- Cria a venda na API e-Commerce da Cielo no momento em que o pedido é finalizado.
+- Exibe o QR Code e o código copia e cola na página de sucesso, no e-mail do pedido, na conta do cliente e no admin.
+- Consulta o status da cobrança a cada minuto e fatura o pedido quando o pagamento é confirmado.
+- Estorna pela tela de credit memo do pedido.
 
-O método vem **desabilitado** por padrão e só aparece no checkout depois de configurado.
+O método vem desligado por padrão (`active = 0`) e precisa ser habilitado depois da configuração.
 
-## Como o pagamento é confirmado
+## Como a confirmação acontece
 
-A confirmação é feita por cron, não por webhook. O job `cielopix_status_update` roda a cada minuto, consulta o `PaymentId` na Cielo e atualiza o pedido. Se o cron da loja estiver parado, o pedido permanece pendente mesmo depois do pagamento.
+Não há webhook. A confirmação é feita por consulta: a tarefa agendada `cielopix_status_update` roda a cada minuto, consulta a cobrança pelo `PaymentId` na Cielo e, quando o status volta como pago, gera a fatura do pedido.
 
-## Requisitos
+Consequência prática: se o agendador do servidor não estiver ativo (`bin/magento cron:run` no crontab do sistema), nada é confirmado automaticamente. O cliente pode pagar e o pedido continuar pendente. A loja precisa manter o cron do Magento rodando, o que é pré-requisito de qualquer instalação.
 
-- Magento Open Source ou Adobe Commerce 2.4.x
-- PHP 8.1 ou superior
-- Credenciais de e-commerce da Cielo: Merchant ID e Merchant Key
-- Cron do Magento em execução
-- Extensão cURL do PHP habilitada
+Também não há ambiente de teste embutido: o módulo usa os endereços de produção da Cielo. Teste de cobrança exige credencial de produção com valor real ou ambiente separado montado pela loja.
+
+## Compatibilidade
+
+| Item | Situação |
+| --- | --- |
+| PHP | 8.1 ou superior (declarado no `composer.json`) |
+| Magento 2 | não há versão declarada no `composer.json`; versão 2.4.x é o alvo de operação |
+| Cielo e-Commerce API | endpoints de produção; sandbox não implementado |
+| Hyvä | não verificado |
+| Multi-loja | não verificado |
+| B2B e pedidos de empresa | fora do escopo |
 
 ## Instalação
 
-O módulo é distribuído como pacote fechado, em ZIP. A instalação é manual:
-
-1. Descompacte o conteúdo em `app/code/HEX/CieloPix/`.
-2. Execute, na raiz da instalação:
-
-```
-php bin/magento module:enable HEX_CieloPix
-php bin/magento setup:upgrade
-php bin/magento setup:di:compile
-php bin/magento setup:static-content:deploy -f
-php bin/magento cache:flush
-```
-
-3. Em modo produção, gere o conteúdo estático e reinicie o PHP-FPM antes de liberar a loja.
+1. Instalar o pacote na raiz do Magento, em `app/code/HEX/CieloPix`.
+2. `php bin/magento module:enable HEX_CieloPix`
+3. `php bin/magento setup:upgrade`
+4. `php bin/magento setup:di:compile`
+5. `php bin/magento setup:static-content:deploy -f`
+6. `php bin/magento cache:flush`
 
 ## Configuração
 
-Painel em Lojas → Configuração → Vendas → Métodos de pagamento → Cielo PIX - HEX Ecommerce.
+Caminho: Lojas → Configuração → Vendas → Formas de pagamento → **Cielo PIX - HEX Ecommerce**.
 
-| Campo | O que é |
-| --- | --- |
-| Enabled | Liga ou desliga o método no checkout |
-| Title | Nome exibido ao cliente no checkout |
-| Merchant ID | Identificador da loja na Cielo |
-| Merchant Key | Chave de integração da loja na Cielo |
-| Deadline for payment (minutes) | Validade da cobrança PIX, em minutos |
-| Debug | Grava requisições e respostas no log do módulo |
-| Specific Country | Restringe o método aos países selecionados |
-| Sort Order | Posição do método entre os demais |
+| Campo | Id | O que preencher |
+| --- | --- | --- |
+| Enabled | `active` | Sim para ligar o método no checkout |
+| Title | `title` | Nome exibido ao cliente no checkout |
+| Merchant ID | `merchant_id` | Merchant ID fornecido pela Cielo |
+| Merchant Key | `merchant_key` | Merchant Key fornecida pela Cielo |
+| Deadline for payment (minutes) | `expiration_minutes` | Prazo em minutos para o cliente pagar |
+| Debug | `debug` | Sim para gravar detalhes no log enquanto investiga |
+| Payment from Applicable Countries | `allowspecific` | Restringir ou liberar por país |
+| Payment from Specific Countries | `specificcountry` | Lista usada quando a restrição anterior está ativa |
+| Sort Order | `sort_order` | Posição do método na lista do checkout |
+
+Observação medida no módulo: `Merchant Key` é gravada em campo de texto simples no admin, não mascarada. Quem tem acesso ao painel consegue lê-la.
+
+## Erros e mensagens
+
+Log do módulo: `var/log/cielopix.log`.
+
+| Mensagem | Quando aparece | O que fazer |
+| --- | --- | --- |
+| `Cielo Pix credentials are not configured.` | Merchant ID ou Merchant Key vazios | Preencher os campos na configuração e limpar o cache |
+| `Could not create Pix payment in Cielo.` | A Cielo recusou a criação da cobrança | Conferir credencial e o log `HEX_CieloPix createSale failed` |
+| `Cielo Pix API error (HTTP %1): %2` | Resposta de erro da API, com código e corpo | Ler o corpo devolvido pela Cielo no log |
+| `Cielo Pix request error. Please check connectivity and credentials.` | Falha de rede até a Cielo | Conferir saída de rede do servidor e credencial |
+| `Cielo Pix PaymentId not found for query operation.` | Pedido sem `PaymentId` gravado | Verificar se a cobrança foi criada; sem `PaymentId` não há consulta |
+| `CRON ERRO Cielo` | Falha na execução da tarefa agendada | Conferir o cron do sistema e o log do módulo |
 
 ## Estorno
 
-O estorno é feito pela nota de crédito do pedido. O módulo envia o cancelamento à Cielo e registra o retorno no histórico. Devolução parcial é suportada até o valor total pago.
+O estorno é disparado pelo credit memo do pedido (`Model/Payment/Pix.php`, método `refund`), que chama a API da Cielo. O módulo não tem rotina própria de cancelamento do pagamento: cancelamento de pedido não devolve a cobrança automaticamente.
 
-## Solução de problemas
+## Perguntas frequentes
 
-| Sintoma | Causa provável | Correção |
-| --- | --- | --- |
-| Método não aparece no checkout | Método desabilitado por padrão | Ligar em Enabled e limpar o cache |
-| QR Code não é gerado | Merchant ID ou Merchant Key inválidos | Conferir as credenciais no painel da Cielo |
-| Pedido não fatura depois do pagamento | Cron parado ou falhando | Conferir o cron e o log do módulo |
-| Erro de comunicação com a Cielo | Bloqueio de saída de rede ou cURL ausente | Liberar saída HTTPS e conferir a extensão cURL |
+**Precisa de webhook ou de expor URL pública?** Não. A confirmação é por consulta periódica.
 
-## Licença e suporte
+**Funciona sem cron?** Não para a confirmação automática. Sem a tarefa agendada rodando, o pedido fica pendente mesmo depois do pagamento.
 
-Módulo proprietário, distribuído sob licença comercial. O código não é público e não pode ser redistribuído. Suporte e atualizações por 12 meses a contar da compra, salvo condição diversa em contrato.
+**Tem ambiente de teste?** Não no módulo. Os endereços usados são de produção.
 
-Contato: contato@hexcommerce.com.br
+**Dá para pedir só parte do valor de volta?** O estorno é chamado pelo credit memo; estorno parcial não está verificado neste módulo.
+
+**Onde ficam os registros?** Em `var/log/cielopix.log`, quando `Debug` está habilitado.
+
+## Licença, suporte e onde comprar
+
+Licença de uso proprietária, válida para a loja licenciada. Inclui suporte por 12 meses a partir da compra, pelo e-mail contato@hexcommerce.com.br. A licença não permite redistribuir, revender nem publicar o código.
+
+## Arquivos deste repositório
+
+- `README.md` — este documento.
+- `CHANGELOG.md` — histórico de versões.
+- `SECURITY.md` — como reportar falha de segurança.
+- `LICENSE.txt` — termos de licença de uso.
